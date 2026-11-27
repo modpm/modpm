@@ -19,20 +19,62 @@ jobs:
       contents: write
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
       - name: Download build artifacts
         uses: actions/download-artifact@v8
         with:
           pattern: modpm-*
           path: artifacts
 
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ruby
+
+      - name: Install ronn-ng
+        run: gem install ronn-ng
+
+      - name: Build roff manual pages
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          mkdir roff
+          ronn --roff \
+            --manual="modpm Manual" --organization="modpm ${TAG#v}" \
+            --output-dir=roff man/*.md
+
       - name: Create archives
         run: |
           mkdir dist
           for n in linux-x86_64 linux-aarch64 macos-x86_64 macos-aarch64; do
             chmod +x "artifacts/modpm-$n/modpm"
-            tar -czf "dist/modpm-$n.tar.gz" -C "artifacts/modpm-$n" modpm
+            tar -czf "dist/modpm-$n.tar.gz" -C "artifacts/modpm-$n" modpm -C "$PWD/roff" $(ls roff)
           done
           (cd artifacts/modpm-windows-x86_64 && zip -q ../../dist/modpm-windows-x86_64.zip *)
+
+      - name: Install nfpm
+        run: |
+          echo 'deb [trusted=yes] https://repo.goreleaser.com/apt/ /' | sudo tee /etc/apt/sources.list.d/goreleaser.list
+          sudo apt-get update
+          sudo apt-get install -y nfpm
+
+      - name: Build Linux packages
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          mkdir -p dist/man
+          for f in roff/*.1; do gzip -9nc "$f" > "dist/man/${f##*/}.gz"; done
+          for pair in x86_64:amd64 aarch64:arm64; do
+            machine="${pair%%:*}" goarch="${pair##*:}"
+            install -Dm755 "artifacts/modpm-linux-$machine/modpm" dist/modpm
+            export GLIBC_MIN=$(readelf --dyn-syms --wide dist/modpm | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1 | sed 's/^GLIBC_//')
+            for fmt in deb:deb rpm:rpm archlinux:pkg.tar.zst; do
+              VERSION="${TAG#v}" GOARCH="$goarch" nfpm package -f packaging/nfpm.yaml \
+                -p "${fmt%%:*}" -t "dist/modpm-linux-$machine.${fmt#*:}"
+            done
+          done
 
       - name: Upload to release
         uses: cloudnode-pro/release-upload-asset@v1
@@ -46,6 +88,124 @@ jobs:
             artifacts/modpm-macos-aarch64/modpm; name=modpm-macos-aarch64
             dist/modpm-linux-x86_64.tar.gz
             dist/modpm-linux-aarch64.tar.gz
+            dist/modpm-linux-x86_64.deb
+            dist/modpm-linux-aarch64.deb
+            dist/modpm-linux-x86_64.rpm
+            dist/modpm-linux-aarch64.rpm
+            dist/modpm-linux-x86_64.pkg.tar.zst
+            dist/modpm-linux-aarch64.pkg.tar.zst
             dist/modpm-windows-x86_64.zip
             dist/modpm-macos-x86_64.tar.gz
             dist/modpm-macos-aarch64.tar.gz
+
+  winget:
+    name: Publish to winget
+    needs: upload
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    env:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+
+    steps:
+      - name: Submit to winget-pkgs
+        if: env.WINGET_TOKEN != ''
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: modpm.modpm
+          installers-regex: '\.msi$'
+          token: ${{ secrets.WINGET_TOKEN }}
+
+  homebrew:
+    name: Update Homebrew tap
+    needs: upload
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      TAG: ${{ github.event.release.tag_name }}
+
+    steps:
+      - name: Publish formula
+        if: env.GH_TOKEN != ''
+        run: |
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          sum() { curl -sSfL "$base/modpm-$1.tar.gz" | sha256sum | cut -d' ' -f1; }
+          cat > modpm.rb <<EOF
+          class Modpm < Formula
+            desc "Package manager for Modrinth projects"
+            homepage "https://github.com/modpm/modpm"
+            version "${TAG#v}"
+            license "GPL-3.0-only"
+
+            on_macos do
+              depends_on macos: :tahoe
+
+              on_arm do
+                url "$base/modpm-macos-aarch64.tar.gz"
+                sha256 "$(sum macos-aarch64)"
+              end
+              on_intel do
+                url "$base/modpm-macos-x86_64.tar.gz"
+                sha256 "$(sum macos-x86_64)"
+              end
+            end
+
+            on_linux do
+              on_arm do
+                url "$base/modpm-linux-aarch64.tar.gz"
+                sha256 "$(sum linux-aarch64)"
+              end
+              on_intel do
+                url "$base/modpm-linux-x86_64.tar.gz"
+                sha256 "$(sum linux-x86_64)"
+              end
+            end
+
+            uses_from_macos "curl"
+            uses_from_macos "less"
+
+            def install
+              bin.install "modpm"
+              man1.install Dir["*.1"]
+            end
+
+            test do
+              assert_match version.to_s, shell_output("#{bin}/modpm --version")
+            end
+          end
+          EOF
+          path=repos/modpm/homebrew-tap/contents/Formula/modpm.rb
+          args=()
+          if blob=$(gh api "$path" --jq .sha 2>/dev/null); then args=(-f sha="$blob"); fi
+          gh api -X PUT "$path" -f message="modpm ${TAG#v}" -f content="$(base64 -w0 modpm.rb)" "${args[@]}"
+
+  aur:
+    name: Publish to AUR
+    needs: upload
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    env:
+      AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+
+    steps:
+      - name: Checkout repository
+        if: env.AUR_SSH_PRIVATE_KEY != ''
+        uses: actions/checkout@v7
+
+      - name: Set version
+        if: env.AUR_SSH_PRIVATE_KEY != ''
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: sed -i "s/^pkgver=.*/pkgver=${TAG#v}/" packaging/arch/PKGBUILD
+
+      - name: Publish to AUR
+        if: env.AUR_SSH_PRIVATE_KEY != ''
+        uses: KSXGitHub/github-actions-deploy-aur@v4.2.0
+        with:
+          pkgname: modpm-bin
+          pkgbuild: packaging/arch/PKGBUILD
+          updpkgsums: true
+          commit_username: modpm
+          commit_email: modpm@zefir.pro
+          ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          commit_message: Update to ${{ github.event.release.tag_name }}
