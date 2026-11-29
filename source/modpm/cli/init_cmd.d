@@ -47,6 +47,13 @@ final class InitCommand : Command
             .add(Option.fromString("--side [side:client|server]", "Type of the environment")
                     .env("MODPM_SIDE"))
             .add(Option.fromString("--game-version [version]", "Game version, e.g. 1.21.1")
+                    .completer((string prefix) {
+                        string[] names;
+                        foreach (version_; api.fetchGameVersions())
+                            if (prefix.length ? version_.name.startsWith(prefix) : version_.type == "release")
+                                names ~= version_.name;
+                        return names;
+                    })
                     .env("MODPM_GAME_VERSION"))
             .add(Option.fromString("--channel [channel:release|beta|alpha]", "Release channel")
                     .env("MODPM_CHANNEL"))
