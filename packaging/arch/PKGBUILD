@@ -1,0 +1,27 @@
+pkgname=modpm-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Package manager for Modrinth projects'
+arch=(x86_64 aarch64)
+url='https://github.com/modpm/modpm'
+license=(GPL-3.0-only)
+depends=(glibc gcc-libs curl)
+optdepends=('less: pager for long output')
+provides=(modpm)
+conflicts=(modpm)
+source=("COPYING-$pkgver::$url/raw/v$pkgver/COPYING")
+source_x86_64=("modpm-$pkgver-x86_64.tar.gz::$url/releases/download/v$pkgver/modpm-linux-x86_64.tar.gz")
+source_aarch64=("modpm-$pkgver-aarch64.tar.gz::$url/releases/download/v$pkgver/modpm-linux-aarch64.tar.gz")
+sha256sums=('SKIP')
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+package() {
+  install -Dm755 modpm "$pkgdir/usr/bin/modpm"
+  install -Dm644 -t "$pkgdir/usr/share/man/man1" *.1
+  install -Dm644 completions/bash "$pkgdir/usr/share/bash-completion/completions/modpm"
+  install -Dm644 completions/zsh "$pkgdir/usr/share/zsh/site-functions/_modpm"
+  install -Dm644 completions/fish "$pkgdir/usr/share/fish/vendor_completions.d/modpm.fish"
+  install -Dm644 completions/nu "$pkgdir/usr/share/nushell/vendor/autoload/modpm.nu"
+  install -Dm644 "COPYING-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/COPYING"
+}

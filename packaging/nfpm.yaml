@@ -1,0 +1,57 @@
+name: modpm
+arch: ${GOARCH}
+platform: linux
+version: ${VERSION}
+section: utils
+priority: optional
+maintainer: modpm <modpm@zefir.pro>
+description: Package manager for Modrinth projects
+homepage: https://github.com/modpm/modpm
+license: GPL-3.0-only
+
+contents:
+  - src: dist/modpm
+    dst: /usr/bin/modpm
+    file_info:
+      mode: 0755
+  - src: dist/man/*.1.gz
+    dst: /usr/share/man/man1/
+  - src: completions/bash
+    dst: /usr/share/bash-completion/completions/modpm
+  - src: completions/zsh
+    dst: /usr/share/zsh/site-functions/_modpm
+  - src: completions/fish
+    dst: /usr/share/fish/vendor_completions.d/modpm.fish
+  - src: completions/nu
+    dst: /usr/share/nushell/vendor/autoload/modpm.nu
+  - src: COPYING
+    dst: /usr/share/doc/modpm/copyright
+    packager: deb
+  - src: COPYING
+    dst: /usr/share/licenses/modpm/COPYING
+    type: license
+    packager: rpm
+  - src: COPYING
+    dst: /usr/share/licenses/modpm/COPYING
+    packager: archlinux
+
+overrides:
+  deb:
+    depends:
+      - libc6 (>= ${GLIBC_MIN})
+      - libgcc-s1
+      - libcurl4t64 | libcurl4
+    recommends:
+      - less
+  rpm:
+    depends:
+      - glibc >= ${GLIBC_MIN}
+      - libcurl.so.4()(64bit)
+      - less
+  archlinux:
+    depends:
+      - glibc
+      - gcc-libs
+      - curl
+    suggests:
+      - less

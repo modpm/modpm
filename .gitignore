@@ -7,4 +7,4 @@
 *.lib
 *.pdb
 *.exe
-/docs
+/dist
