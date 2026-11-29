@@ -16,6 +16,14 @@ contents:
       mode: 0755
   - src: dist/man/*.1.gz
     dst: /usr/share/man/man1/
+  - src: completions/bash
+    dst: /usr/share/bash-completion/completions/modpm
+  - src: completions/zsh
+    dst: /usr/share/zsh/site-functions/_modpm
+  - src: completions/fish
+    dst: /usr/share/fish/vendor_completions.d/modpm.fish
+  - src: completions/nu
+    dst: /usr/share/nushell/vendor/autoload/modpm.nu
   - src: COPYING
     dst: /usr/share/doc/modpm/copyright
     packager: deb

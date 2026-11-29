@@ -45,12 +45,20 @@ jobs:
             --manual="modpm Manual" --organization="modpm ${TAG#v}" \
             --output-dir=roff man/*.md
 
+      - name: Generate shell completions
+        run: |
+          chmod +x artifacts/modpm-linux-x86_64/modpm
+          mkdir completions
+          for shell in bash zsh fish nu; do
+            artifacts/modpm-linux-x86_64/modpm completion generate "$shell" > "completions/$shell"
+          done
+
       - name: Create archives
         run: |
           mkdir dist
           for n in linux-x86_64 linux-aarch64 macos-x86_64 macos-aarch64; do
             chmod +x "artifacts/modpm-$n/modpm"
-            tar -czf "dist/modpm-$n.tar.gz" -C "artifacts/modpm-$n" modpm -C "$PWD/roff" $(ls roff)
+            tar -czf "dist/modpm-$n.tar.gz" -C "artifacts/modpm-$n" modpm -C "$PWD/roff" $(ls roff) -C "$PWD" completions
           done
           (cd artifacts/modpm-windows-x86_64 && zip -q ../../dist/modpm-windows-x86_64.zip *)
 
@@ -167,6 +175,9 @@ jobs:
             def install
               bin.install "modpm"
               man1.install Dir["*.1"]
+              bash_completion.install "completions/bash" => "modpm"
+              zsh_completion.install "completions/zsh" => "_modpm"
+              fish_completion.install "completions/fish" => "modpm.fish"
             end
 
             test do
